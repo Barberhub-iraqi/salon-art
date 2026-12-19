@@ -901,11 +901,7 @@ async function doBook(){
     try{
       const msg=encodeURIComponent(`👤 ${name}\n✂️ ${svc.name}\n💰 ${fmtPrice(finalPrice)}\n🕐 ${selSlot}\n📅 ${selDateLabel}\n📞 ${phone}`);
       const title=encodeURIComponent('حجز جديد - Salon Art');
-      fetch(`https://ntfy.sh/${NTFY_TOPIC}?title=${title}&priority=high&tags=scissors`,{
-        method:'POST',
-        mode:'no-cors',
-        body:`👤 ${name}\n✂️ ${svc.name}\n💰 ${fmtPrice(finalPrice)}\n🕐 ${selSlot}\n📅 ${selDateLabel}\n📞 ${phone}`
-      });
+      fetch(`https://ntfy.sh/${NTFY_TOPIC}/publish?title=${title}&message=${msg}&priority=high&tags=scissors`,{mode:'no-cors'}).catch(()=>{});
     }catch{}
     // نسخة احتياطية على تيليغرام (ntfy أحياناً يفشل بصمت)
     try{
