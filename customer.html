@@ -541,7 +541,7 @@ body{font-family:'Cairo',sans-serif;direction:rtl;background:var(--black);min-he
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getFirestore, doc, getDoc, setDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, doc, getDoc, setDoc, runTransaction } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 // ── قاعدة بيانات Salon Art ──
 const _app = initializeApp({
@@ -879,9 +879,24 @@ async function doBook(){
   const svc=SVCS.find(x=>x.id===selSvc);
   const finalPrice=svc.minPrice||svc.price;
   const b={id:'ss'+Date.now(),name,phone,service:svc.name,serviceId:svc.id,price:finalPrice,dateKey:selDateKey,dateLabel:selDateLabel,slot:selSlot,day:selDateLabel,createdAt:Date.now(),bookedAt:new Date().toLocaleTimeString('ar-IQ'),reminded:false,cancelled:false,note:''};
-  db.bookings.push(b);
+  let fresh=null,saved=false;
   try{
-    await save();
+    // الحجز يتسجل بعملية وحدة (transaction): نقرأ آخر نسخة من السيرفر، نتأكد الوقت فاضي، ونضيف الحجز.
+    // إذا شخص ثاني حجز بنفس اللحظة السيرفر يعيد المحاولة تلقائياً، وما ينمسح أي حجز.
+    await runTransaction(_db,async tx=>{
+      const snap=await tx.get(DB);
+      const r=snap.exists()?snap.data():{};
+      const cur=typeof r.bookings==='string'?JSON.parse(r.bookings):(r.bookings||[]);
+      const prev=db.bookings;db.bookings=cur;
+      const slotTaken=isBooked(selDateKey,selSlot,selSvc),phoneTaken=phoneBooked(phone);
+      db.bookings=prev;
+      if(slotTaken)throw new Error('CONFLICT:slot');
+      if(phoneTaken)throw new Error('CONFLICT:phone');
+      fresh=cur;
+      tx.set(DB,{bookings:JSON.stringify([...cur,b])},{merge:true});
+    });
+    saved=true;
+    db.bookings=[...fresh,b];
     // إرسال إشعار ntfy
     try{
       const msg=encodeURIComponent(`👤 ${name}\n✂️ ${svc.name}\n💰 ${fmtPrice(finalPrice)}\n🕐 ${selSlot}\n📅 ${selDateLabel}\n📞 ${phone}`);
@@ -891,6 +906,13 @@ async function doBook(){
         mode:'no-cors',
         body:`👤 ${name}\n✂️ ${svc.name}\n💰 ${fmtPrice(finalPrice)}\n🕐 ${selSlot}\n📅 ${selDateLabel}\n📞 ${phone}`
       });
+    }catch{}
+    // نسخة احتياطية على تيليغرام (ntfy أحياناً يفشل بصمت)
+    try{
+      fetch(`https://api.telegram.org/bot8205449854:AAEy8543td3uSxq7L96y09B73UKn0wwdBZE/sendMessage`,{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({chat_id:'7706249764',text:`🔔 حجز جديد - Salon Art\n👤 ${name}\n✂️ ${svc.name}\n💰 ${fmtPrice(finalPrice)}\n🕐 ${selSlot}\n📅 ${selDateLabel}\n📞 ${phone}`})
+      }).catch(()=>{});
     }catch{}
     document.getElementById('s-name').textContent=name;
     document.getElementById('s-svc').textContent=svc.name;
@@ -906,7 +928,13 @@ async function doBook(){
     saveCustomer(name,phone);
     document.getElementById('formView').classList.add('hidden');
     document.getElementById('successView').classList.remove('hidden');
-  }catch{db.bookings.pop();btn.disabled=false;updateBtn();toast('فشل الحجز، حاول مرة ثانية');}
+  }catch(e){
+    btn.disabled=false;updateBtn();
+    if(saved){console.error(e);}
+    else if(String(e&&e.message).startsWith('CONFLICT:phone')){toast('هذا الرقم عنده حجز مسبق!');}
+    else if(String(e&&e.message).startsWith('CONFLICT')){toast('هذا الوقت انحجز للتو! اختار وقت ثاني');await load();selSlot=null;renderSlots();updateBtn();}
+    else toast('فشل الحجز، تأكد من الإنترنت وحاول مرة ثانية');
+  }
   busy=false;
 }
 

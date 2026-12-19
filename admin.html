@@ -857,7 +857,7 @@ document.addEventListener('keydown',e=>{if(document.getElementById('pinScreen').
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getFirestore, doc, getDoc, setDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, doc, getDoc, setDoc, runTransaction } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 const _app=initializeApp({apiKey:"AIzaSyATJ5h3IKeINor1bGJeNnGI2mgoyMtETFQ",authDomain:"salon-art-4adea.firebaseapp.com",projectId:"salon-art-4adea",storageBucket:"salon-art-4adea.firebasestorage.app",messagingSenderId:"186276133082",appId:"1:186276133082:web:004c4e532e2862a67b8de3"});
 const _db=getFirestore(_app);
 const DB=doc(_db,"salon-art","data");
@@ -1049,13 +1049,32 @@ async function load(){
         msgTemplates:{...DEFAULT_MSG_TPL,...(typeof r.msgTemplates==='string'?JSON.parse(r.msgTemplates):(r.msgTemplates||{}))}
       };
     }
+    rememberBookingIds();
     // تم تعطيل الإغلاق التلقائي — الإغلاق صار يدوي بالكامل من زر "إغلاق الفترة الحالية الآن"
     if(repairPeriodData()){save().catch(()=>{});}
     lastSync=new Date();syncBar(true);
   }catch(e){syncBar(false);toast('خطأ في الاتصال');}
 }
+const knownBookingIds=new Set();
+function rememberBookingIds(){(data.bookings||[]).forEach(b=>b&&knownBookingIds.add(b.id));(data.archivedBookings||[]).forEach(b=>b&&knownBookingIds.add(b.id));}
 async function save(){
-  await setDoc(DB,{bookings:JSON.stringify(data.bookings||[]),waitlist:JSON.stringify(data.waitlist||[]),disabledDays:JSON.stringify(data.disabledDays||[]),blockedSlots:JSON.stringify(data.blockedSlots||{}),archivedBookings:JSON.stringify(data.archivedBookings||[]),expenses:JSON.stringify(data.expenses||[]),ownEntries:JSON.stringify(data.ownEntries||[]),incomes:JSON.stringify(data.incomes||[]),debts:JSON.stringify(data.debts||[]),monthlyHistory:JSON.stringify(data.monthlyHistory||[]),lastRolloverMonth:data.lastRolloverMonth||null,cycleStart:data.cycleStart||null,fixedExpenses:JSON.stringify(data.fixedExpenses||[]),customCats:JSON.stringify(data.customCats||{}),recurringBlocks:JSON.stringify(data.recurringBlocks||[]),services:JSON.stringify(data.services||[]),workHoursStart:(data.workHours&&data.workHours.start)||"5:00 م",workHoursEnd:(data.workHours&&data.workHours.end)||"11:00 م",avgMins:data.avgMins||30,customHours:JSON.stringify(data.customHours||{}),msgTemplates:JSON.stringify(data.msgTemplates||DEFAULT_MSG_TPL)},{merge:true});
+  // قبل الحفظ نقرأ آخر نسخة من السيرفر وندمج أي حجز جديد نزل من الزبائن بعد آخر تحميل، حتى ما ينمسح
+  let merged=null,added=[];
+  await runTransaction(_db,async tx=>{
+    const snap=await tx.get(DB);
+    added=[];
+    if(snap.exists()){
+      const r=snap.data();
+      const srv=typeof r.bookings==='string'?JSON.parse(r.bookings):(r.bookings||[]);
+      const have=new Set((data.bookings||[]).map(b=>b.id));
+      const arch=new Set((data.archivedBookings||[]).map(b=>b.id));
+      added=srv.filter(b=>b&&!have.has(b.id)&&!arch.has(b.id)&&!knownBookingIds.has(b.id));
+    }
+    merged=[...(data.bookings||[]),...added];
+    tx.set(DB,{bookings:JSON.stringify(merged),waitlist:JSON.stringify(data.waitlist||[]),disabledDays:JSON.stringify(data.disabledDays||[]),blockedSlots:JSON.stringify(data.blockedSlots||{}),archivedBookings:JSON.stringify(data.archivedBookings||[]),expenses:JSON.stringify(data.expenses||[]),ownEntries:JSON.stringify(data.ownEntries||[]),incomes:JSON.stringify(data.incomes||[]),debts:JSON.stringify(data.debts||[]),monthlyHistory:JSON.stringify(data.monthlyHistory||[]),lastRolloverMonth:data.lastRolloverMonth||null,cycleStart:data.cycleStart||null,fixedExpenses:JSON.stringify(data.fixedExpenses||[]),customCats:JSON.stringify(data.customCats||{}),recurringBlocks:JSON.stringify(data.recurringBlocks||[]),services:JSON.stringify(data.services||[]),workHoursStart:(data.workHours&&data.workHours.start)||"5:00 م",workHoursEnd:(data.workHours&&data.workHours.end)||"11:00 م",avgMins:data.avgMins||30,customHours:JSON.stringify(data.customHours||{}),msgTemplates:JSON.stringify(data.msgTemplates||DEFAULT_MSG_TPL)},{merge:true});
+  });
+  data.bookings=merged;rememberBookingIds();
+  if(added.length){try{render();}catch{}}
   lastSync=new Date();syncBar(true);
 }
 function cleanOld(){
