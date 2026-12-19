@@ -2257,12 +2257,12 @@ window.markDone=markDone;window.saveNote=saveNote;window.sendWait=sendWait;
 window.clearAll=clearAll;window.renderArchive=renderArchive;window.renderAcc=renderAcc;
 window.addExp=addExp;window.delExp=delExp;window.notifyWait=notifyWait;
 // ─── ntfy + telegram ───
-const NTFY_TOPIC='salonart-mom18';
+const NTFY_TOPIC='salonart-fw4bgowbu9c4';
 const TG_TOKEN='8205449854:AAEy8543td3uSxq7L96y09B73UKn0wwdBZE';
 const TG_CHAT='7706249764';
 async function sendNtfy(title,body){try{fetch(`https://ntfy.sh/${NTFY_TOPIC}/publish?title=${encodeURIComponent(title)}&message=${encodeURIComponent(body)}&priority=high&tags=scissors`,{mode:'no-cors'}).catch(()=>{});}catch{}}
 async function sendTelegram(msg){try{await fetch(`https://api.telegram.org/bot${TG_TOKEN}/sendMessage`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chat_id:TG_CHAT,text:msg,parse_mode:'HTML'})});}catch{}}
-async function notify(title,body){sendNtfy(title,body);sendTelegram(body);}
+async function notify(title,body){sendNtfy(title,body);}
 window.sendNtfy=sendNtfy;window.notify=notify;
 // ─────────────
 
